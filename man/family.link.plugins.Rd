@@ -87,15 +87,6 @@ example.r.nb2.log.family.link.closure(
 )
 }
 \arguments{
-\item{mu.min.cap, mu.max.cap}{Positive fixed clamps for \code{mu}.}
-
-\item{poisson.fallback.eps}{Non-negative fixed NB2 threshold below which the
-Poisson limit is used.}
-
-\item{dispersion.initial}{Initial optimized NB2 dispersion.}
-
-\item{dispersion.lower.bound, dispersion.upper.bound}{Bounds for dispersion.}
-
 \item{cache}{Reuse the live-compiled object in the current R session.}
 }
 \value{
@@ -105,43 +96,108 @@ An external pointer to an \code{IEgmifsFamilyLink} child.
 A fused family-link plugin combines inverse-link, likelihood, and derivative
 calculations and may provide \verb{d(negative log-likelihood)/d(eta)} directly.
 It takes precedence over separately supplied \code{family} and \code{link} plugins.
-
-\code{\link[=r.family.link]{r.family.link()}} uses an optional
-\code{prepare(input, control, environment)} callback once before fitting, then
-\code{inverse(eta, link.parameters, environment)},
-\code{negloglik(y, mu, family.parameters, environment)}, and
-\code{grad(y, eta, mu, family.parameters, link.parameters, environment)}.
-The gradient callback returns all six named objects required by
-\code{IEgmifsFamilyLink}: \code{d_negloglik_d_mu}, \code{d_mu_d_eta},
-\code{d_mu_d_link_parameters}, \code{d_negloglik_d_eta},
-\code{d_negloglik_d_family_parameters}, and
-\code{d_negloglik_d_link_parameters}. Vector lengths and matrix dimensions are
-checked by the compiled adapter.
 }
-\section{Current NB2-log example}{
+\section{R callbacks}{
 
-Dispersion is one optimized family parameter with configurable initial value
-and bounds. The log link has zero optimized parameters. \code{mu.min.cap},
-\code{mu.max.cap}, and \code{poisson.fallback.eps} are fixed auxiliary configuration.
-The fused implementation supplies the stable eta-scale derivative
-\code{(mu - y) / (1 + dispersion * mu)} outside the Poisson fallback region.
-All NB2-log variants cache \code{lgamma(y + 1)} during \code{prepare()} and reuse it
-in subsequent likelihood evaluations.
+\code{\link[=r.family.link]{r.family.link()}} accepts three required callbacks and an optional
+preparation callback. Let \code{n} be the number of observations.
+\itemize{
+\item \code{prepare(input, control, environment)} is optional. It runs once
+before fitting. Use it to store quantities that depend only on the
+input, such as \code{lgamma(input$y + 1)}, in \code{environment}.
+\item \code{inverse(eta, link.parameters, environment)} returns the fitted
+means \code{mu} as a finite numeric vector of length \code{n}.
+\item \code{negloglik(y, mu, family.parameters, environment)} returns one
+finite number, the total negative log-likelihood over all observations.
+\item \code{grad(y, eta, mu, family.parameters, link.parameters, environment)}
+returns a named list containing the six derivatives below.
+}
 }
 
-\section{Four variants}{
+\section{Gradient return values}{
 
-\code{.builtin()} uses \code{NB2LogFamilyLink} from \code{src/example.h}; \code{.live()} compiles
-a complete C++ child; \code{.r.environment()} retains explicit settings; and
-\code{.r.closure()} captures immutable settings lexically.
+All six names are required. Numeric entries must be finite.
+\itemize{
+\item \code{d_negloglik_d_mu} is a vector of length \code{n}. Entry \code{i} is the
+derivative of the negative log-likelihood with respect to \code{mu[i]}.
+\item \code{d_mu_d_eta} is a vector of length \code{n}. Entry \code{i} is the
+derivative of \code{mu[i]} with respect to \code{eta[i]}.
+\item \code{d_mu_d_link_parameters} is a numeric matrix with \code{n} rows and
+one column per fitted link parameter. Entry \verb{[i, j]} is the
+derivative of \code{mu[i]} with respect to link parameter \code{j}.
+\item \code{d_negloglik_d_eta} is a vector of length \code{n}. Entry \code{i} is the
+derivative of the negative log-likelihood with respect to \code{eta[i]}.
+A fused plugin can compute this derivative directly.
+\item \code{d_negloglik_d_family_parameters} is a vector with one entry per
+fitted family parameter. Each entry is the derivative of the
+total negative log-likelihood with respect to that parameter.
+\item \code{d_negloglik_d_link_parameters} is a vector with one entry per
+fitted link parameter. Each entry is the derivative of the
+total negative log-likelihood with respect to that parameter.
+}
+
+The NB2-log example has one fitted family parameter (dispersion) and
+no fitted link parameters. Its family-parameter gradient has length one.
+It returns \code{matrix(numeric(0), nrow = n, ncol = 0L)} for
+\code{d_mu_d_link_parameters} and \code{numeric(0)} for
+\code{d_negloglik_d_link_parameters}. The adapter also accepts \code{NULL} for
+the zero-column matrix when the list includes its name.
+}
+
+\section{NB2 with a log link}{
+
+\itemize{
+\item \strong{Fitted parameters.} The inverse link is \code{mu = exp(eta)} and has
+no fitted parameters. The NB2 family has one fitted parameter,
+\code{dispersion}. Set its starting value with \code{dispersion.initial} and
+its bounds with \code{dispersion.lower.bound} and \code{dispersion.upper.bound}.
+\item \strong{Mean bounds.} When evaluating the negative log-likelihood, the
+plugin clamps the mean to the interval from \code{mu.min.cap} to
+\code{mu.max.cap}. The inverse-link callback itself returns \code{exp(eta)}.
+\item \strong{Gradient and Poisson limit.} Above \code{poisson.fallback.eps}, the
+plugin computes the derivative with respect to each observation's
+linear predictor directly as \code{(mu - y) / (1 + dispersion * mu)}.
+At or below the threshold, it uses the Poisson likelihood and the
+derivative simplifies to \code{mu - y}.
+}
+}
+
+\section{Implementation variants}{
+
+Pass the object returned by any of these constructors to the
+\code{family.link} argument of \code{\link[=egmifs]{egmifs()}}.
+\itemize{
+\item \strong{Built-in C++.} \code{plugin.family.link.nb2.log.builtin()} uses the
+\code{NB2LogFamilyLink} class compiled with the package.
+\item \strong{Live C++.} \code{plugin.family.link.nb2.log.live()} uses
+\code{\link[=compile.family.link]{compile.family.link()}} to build the plugin in the current R session.
+\item \strong{R environment.} \code{plugin.family.link.nb2.log.r.environment()}
+stores the mean bounds and Poisson threshold in the callback
+environment. Use \code{\link[=r.plugin.environment]{r.plugin.environment()}} to inspect those settings.
+\item \strong{R closure.} \code{plugin.family.link.nb2.log.r.closure()} captures
+the mean bounds and Poisson threshold in its callbacks. It stores
+values prepared for the current response in the callback environment.
+}
+
+For a family optimizer that requests an analytic dispersion gradient,
+use the live C++ variant or either R variant. These three implementations
+supply that derivative.
 }
 
 \section{Performance and thread safety}{
 
-Fused built-in or live C++ avoids R callbacks and can avoid intermediate
-chain-rule work. R variants are vectorized but execute on the R main thread.
-Mutable R state is not thread-safe. The native prepared cache is also
-fit-specific, so one plugin pointer must not be used by concurrent fits.
+\itemize{
+\item \strong{Callback cost.} The built-in and live variants evaluate the inverse
+link, likelihood, and gradient in C++. In the R variants, each call
+processes the full observation vector on the main R thread.
+\item \strong{Preparation.} All four variants compute \code{lgamma(y + 1)} once in
+\code{prepare()} and reuse it across likelihood evaluations for that fit.
+\item \strong{Concurrent fits.} Give each concurrent fit its own plugin object
+because the prepared values depend on its response. For live C++
+objects created in the same R session, use
+\code{plugin.family.link.nb2.log.live(cache = FALSE)} to obtain a fresh
+object on each call.
+}
 }
 
 \examples{

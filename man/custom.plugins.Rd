@@ -254,15 +254,27 @@ Copied verbatim from \code{inst/include/egmifs/api.h}:
 
 \section{Parameter and auxiliary-data categories}{
 
-An optimized parameter is owned by the fitter and passed through
-\code{family_parameters} or \code{link_parameters}; it therefore requires an initial
-value and bounds. Fixed immutable configuration, such as caps or EBIC
-\code{gamma}, belongs to the plugin object, explicit environment, or closure.
-Large retained auxiliary data, such as test matrices, should be stored once
-in the object/environment/closure rather than passed on every call.
-Fit-specific derived data can be initialized once by \code{prepare()}. Mutable
-shared state, such as counters or caches, is best placed in an explicit
-environment because it is inspectable, but it is not thread-safe.
+\itemize{
+\item \strong{Fitted parameters.} The fitter updates quantities such as NB2
+dispersion and the softplus link parameter \code{a}. Family and link
+callbacks in R receive their current values in \code{family.parameters}
+and \code{link.parameters}, respectively. Supply an initial value for each
+parameter and set finite bounds where the model requires them.
+\item \strong{Fixed settings.} Choose settings such as the mean bounds
+\code{mu.min.cap} and \code{mu.max.cap}, or the EBIC penalty parameter \code{gamma},
+when constructing the plugin. Store them in the C++ object, in an R
+environment, or in variables captured by an R closure.
+\item \strong{Held-out data.} A validation criterion can retain the design matrix
+\code{Xtest} and response \code{ytest} when it is constructed. Its \code{evaluate()}
+callback then uses the same held-out observations at each path step.
+\item \strong{Values computed once per fit.} Use \code{prepare()} for quantities that
+depend on the current training data. For example, the NB2 plugin
+computes \code{lgamma(y + 1)} once and reuses it in likelihood evaluations.
+\item \strong{Values updated during fitting.} An R criterion can increment
+\code{environment$evaluation.count} each time \code{evaluate()} runs. Inspect
+the count with \code{r.plugin.environment(plugin)$evaluation.count}.
+Give each concurrent fit its own environment when updating such values.
+}
 }
 
 \seealso{

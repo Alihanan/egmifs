@@ -172,32 +172,56 @@
 #' `d_negloglik_d_family_parameters`, a vector with one element per optimized
 #' family parameter.
 #'
-#' @section Current examples:
-#' Poisson has no optimized family parameters. Its positive `mu.min.cap` and
-#' `mu.max.cap` are fixed auxiliary configuration. NB2 uses dispersion `a` in
-#' `Var(Y) = mu * (1 + a * mu)` as one optimized family parameter. Its initial
-#' value and lower/upper bounds are constructor arguments. `mu.min.cap`,
-#' `mu.max.cap`, and `poisson.fallback.eps` are fixed configuration and are not
-#' optimized. The NB2 examples use `prepare()` to cache `lgamma(y + 1)` once
-#' per fit and reuse it in both the NB2 and Poisson-limit likelihoods.
+#' @section Available response families:
+#' * **Poisson.** The conditional variance equals the mean,
+#'   \eqn{\mathrm{Var}(Y) = \mu}{Var(Y) = mu}. This family has no fitted
+#'   dispersion parameter.
+#' * **Negative binomial (NB2).** The conditional variance is
+#'   \eqn{\mathrm{Var}(Y) = \mu + a\mu^2}{Var(Y) = mu + a * mu^2},
+#'   where \eqn{a} is the fitted dispersion. Use `dispersion.initial` to
+#'   set its starting value and `dispersion.lower.bound` and
+#'   `dispersion.upper.bound` to set its bounds. To extract the estimate
+#'   at the end of the path, use `fparams(fit, state = "terminal")`.
+#' * **Numerical settings.** Both families use `mu.min.cap` and `mu.max.cap`
+#'   to bound the mean when evaluating the negative log-likelihood. NB2
+#'   uses the Poisson likelihood when dispersion is at or below
+#'   `poisson.fallback.eps` (default `1e-8`). These settings are fixed
+#'   when the plugin is constructed.
 #'
-#' @section Four variants:
-#' `.builtin()` uses classes from `src/example.h`; `.live()` compiles complete
-#' C++ children of `IEgmifsFamily`; `.r.environment()` stores fixed data in
-#' one explicit environment; `.r.closure()` captures fixed data in the outer R
-#' factory. All return ordinary owning external pointers.
+#'
+#' @section Implementation variants:
+#' Poisson and NB2 families are available in all four variants.
+#'
+#' * **Built-in C++ (`.builtin`).** Uses the family implementation compiled
+#'   with the package. For example, `plugin.family.nb2.builtin()` constructs
+#'   the built-in NB2 family.
+#' * **Live C++ (`.live`).** Uses [compile.family()] to build a C++
+#'   implementation of `IEgmifsFamily` in the current R session.
+#' * **R environment (`.r.environment`).** The likelihood and gradient
+#'   callbacks receive an explicit environment containing the family settings.
+#'   Use [r.plugin.environment()] to inspect that environment.
+#' * **R closure (`.r.closure`).** The likelihood and gradient callbacks
+#'   capture the settings supplied to the constructor.
+#'
+#' All four constructors return a family plugin that can be passed as
+#' the `family` argument to [egmifs()].
 #'
 #' @section Performance and thread safety:
-#' Native and live C++ are suitable for repeated likelihood and gradient calls.
-#' Their prepared NB2 cache is mutable and fit-specific, so the same plugin
-#' pointer must not be evaluated concurrently by multiple fits.
-#' R callbacks are vectorized but pay one R boundary crossing per evaluation.
-#' R callbacks must execute on the R main thread. Mutable retained state is not
-#' thread-safe and should normally be reserved for diagnostics.
+#' * **Likelihood and gradient evaluations.** Built-in and live C++
+#'   families evaluate `negloglik()` and `grad()` directly in C++.
+#'   For an R-backed family, each evaluation invokes one R callback
+#'   for the full response vector.
+#' * **NB2 preparation.** Before fitting, `prepare()` computes
+#'   `lgamma(y + 1)` once for the current response. NB2 reuses these
+#'   values for both the negative binomial and Poisson-limit likelihoods.
+#' * **Concurrent fits.** Give each concurrent fit its own NB2 plugin
+#'   object because the prepared values depend on that fit's response.
+#'   R callbacks must run on the main R thread of their R process.
+#'
 #'
 #' @param mu.min.cap,mu.max.cap Positive fixed clamps for `mu`.
-#' @param poisson.fallback.eps Non-negative fixed NB2 threshold below which the
-#'   Poisson limit is used.
+#' @param poisson.fallback.eps Non-negative dispersion threshold at or below
+#'   which NB2 uses the Poisson limit.
 #' @param dispersion.initial Initial optimized NB2 dispersion.
 #' @param dispersion.lower.bound,dispersion.upper.bound Bounds for dispersion.
 #' @param cache Reuse the live-compiled object in the current R session.

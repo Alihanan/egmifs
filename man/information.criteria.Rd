@@ -171,8 +171,17 @@ example.r.ebic.criterion.closure(gamma = 0.5)
 
 \item{implementation}{Plugin implementation used by \code{\link[=criterion]{criterion()}}.}
 
-\item{...}{Criterion-specific options. \code{gamma} is accepted only for EBIC.
-\code{cache} is accepted only for \code{implementation = "live"}.}
+\item{...}{Named options for \code{criterion()}. Use \code{gamma} with
+\code{name = "EBIC"} and \code{cache} with \code{implementation = "live"}.
+A live EBIC criterion accepts both.}
+
+\item{cache}{Live C++ constructors only. If \code{TRUE} (the default), reuse
+a matching criterion object from the package cache in order not to compile again.
+If \code{FALSE}, create a fresh criterion object.}
+
+\item{gamma}{EBIC only. A single finite, non-negative number weighting
+the additional model-selection penalty. Defaults to \code{0.5}. With
+\code{gamma = 0}, EBIC equals BIC for the same degrees-of-freedom definition.}
 }
 \value{
 An external pointer to an \code{IEgmifsCriterion} child.
@@ -220,12 +229,18 @@ would mask the established R generics.
 
 \section{Formulas}{
 
-With negative log-likelihood \code{L} and selected complexity \code{df},
-\\deqn{AIC = 2L + 2df,}
-\\deqn{BIC = 2L + \\log(n)df,}
-\\deqn{SABIC = 2L + \\log((n + 2)/24)df,}
-and
-\\deqn{EBIC = 2L + \\log(n)df + 2\\gamma\\log {p \\choose NNZ}.}
+Let \eqn{L} be the negative log-likelihood and \eqn{d}{df} the selected
+degrees of freedom. Write \eqn{n} for the number of observations,
+\eqn{p} for the number of penalized predictors, and \eqn{s}{NNZ} for
+the number of nonzero penalized coefficients.
+
+\deqn{\mathrm{AIC} = 2L + 2d}{AIC = 2 * L + 2 * df}
+
+\deqn{\mathrm{BIC} = 2L + d\log(n)}{BIC = 2 * L + df * log(n)}
+
+\deqn{\mathrm{SABIC} = 2L + d\log\left(\frac{n+2}{24}\right)}{SABIC = 2 * L + df * log((n + 2) / 24)}
+
+\deqn{\mathrm{EBIC} = 2L + d\log(n) + 2\gamma\log\binom{p}{s}}{EBIC = 2 * L + df * log(n) + 2 * gamma * lchoose(p, NNZ)}
 }
 
 \section{Historical compatibility}{
@@ -243,6 +258,11 @@ criteria <- list(
   SABIC.hedf = criterion("SABIC", type = "hedf"),
   EBIC.nnz = criterion("EBIC", type = "nnz", gamma = 0.5)
 )
+
+# Construct the same full-parameter EBIC through either interface.
+ebic1 <- criterion("EBIC", type = "full", implementation = "live",
+                   gamma = 0.25, cache = TRUE)
+ebic2 <- plugin.criterion.EBIC.live(gamma = 0.25, cache = TRUE)
 
 live.aic <- criterion(
   "AIC",

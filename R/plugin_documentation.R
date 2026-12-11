@@ -248,15 +248,25 @@
 #' ```
 #'
 #' @section Parameter and auxiliary-data categories:
-#' An optimized parameter is owned by the fitter and passed through
-#' `family_parameters` or `link_parameters`; it therefore requires an initial
-#' value and bounds. Fixed immutable configuration, such as caps or EBIC
-#' `gamma`, belongs to the plugin object, explicit environment, or closure.
-#' Large retained auxiliary data, such as test matrices, should be stored once
-#' in the object/environment/closure rather than passed on every call.
-#' Fit-specific derived data can be initialized once by `prepare()`. Mutable
-#' shared state, such as counters or caches, is best placed in an explicit
-#' environment because it is inspectable, but it is not thread-safe.
+#' * **Fitted parameters.** The fitter updates quantities such as NB2
+#'   dispersion and the softplus link parameter `a`. Family and link
+#'   callbacks in R receive their current values in `family.parameters`
+#'   and `link.parameters`, respectively. Supply an initial value for each
+#'   parameter and set finite bounds where the model requires them.
+#' * **Fixed settings.** Choose settings such as the mean bounds
+#'   `mu.min.cap` and `mu.max.cap`, or the EBIC penalty parameter `gamma`,
+#'   when constructing the plugin. Store them in the C++ object, in an R
+#'   environment, or in variables captured by an R closure.
+#' * **Held-out data.** A validation criterion can retain the design matrix
+#'   `Xtest` and response `ytest` when it is constructed. Its `evaluate()`
+#'   callback then uses the same held-out observations at each path step.
+#' * **Values computed once per fit.** Use `prepare()` for quantities that
+#'   depend on the current training data. For example, the NB2 plugin
+#'   computes `lgamma(y + 1)` once and reuses it in likelihood evaluations.
+#' * **Values updated during fitting.** An R criterion can increment
+#'   `environment$evaluation.count` each time `evaluate()` runs. Inspect
+#'   the count with `r.plugin.environment(plugin)$evaluation.count`.
+#'   Give each concurrent fit its own environment when updating such values.
 #'
 #' @seealso [custom.plugins.builtin], [custom.plugins.live],
 #'   [custom.plugins.r.environment], [custom.plugins.r.closure]

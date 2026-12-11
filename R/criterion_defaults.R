@@ -562,12 +562,19 @@ criterion <- function(
 #' would mask the established R generics.
 #'
 #' @section Formulas:
-#' With negative log-likelihood `L` and selected complexity `df`,
-#' \\deqn{AIC = 2L + 2df,}
-#' \\deqn{BIC = 2L + \\log(n)df,}
-#' \\deqn{SABIC = 2L + \\log((n + 2)/24)df,}
-#' and
-#' \\deqn{EBIC = 2L + \\log(n)df + 2\\gamma\\log {p \\choose NNZ}.}
+#' Let \eqn{L} be the negative log-likelihood and \eqn{d}{df} the selected
+#' degrees of freedom. Write \eqn{n} for the number of observations,
+#' \eqn{p} for the number of penalized predictors, and \eqn{s}{NNZ} for
+#' the number of nonzero penalized coefficients.
+#'
+#' \deqn{\mathrm{AIC} = 2L + 2d}{AIC = 2 * L + 2 * df}
+#'
+#' \deqn{\mathrm{BIC} = 2L + d\log(n)}{BIC = 2 * L + df * log(n)}
+#'
+#' \deqn{\mathrm{SABIC} = 2L + d\log\left(\frac{n+2}{24}\right)}{SABIC = 2 * L + df * log((n + 2) / 24)}
+#'
+#' \deqn{\mathrm{EBIC} = 2L + d\log(n) + 2\gamma\log\binom{p}{s}}{EBIC = 2 * L + df * log(n) + 2 * gamma * lchoose(p, NNZ)}
+#'
 #'
 #' @section Historical compatibility:
 #' [AIC_nnz()], [BIC_nnz()], [SABIC_nnz()], [AIC_hedf()], [BIC_hedf()], and
@@ -578,8 +585,15 @@ criterion <- function(
 #' @param name Criterion penalty: `"AIC"`, `"BIC"`, `"SABIC"`, or `"EBIC"`.
 #' @param type Degrees-of-freedom definition: `"nnz"`, `"full"`, or `"hedf"`.
 #' @param implementation Plugin implementation used by [criterion()].
-#' @param ... Criterion-specific options. `gamma` is accepted only for EBIC.
-#'   `cache` is accepted only for `implementation = "live"`.
+#' @param ... Named options for `criterion()`. Use `gamma` with
+#'   `name = "EBIC"` and `cache` with `implementation = "live"`.
+#'   A live EBIC criterion accepts both.
+#' @param gamma EBIC only. A single finite, non-negative number weighting
+#'   the additional model-selection penalty. Defaults to `0.5`. With
+#'   `gamma = 0`, EBIC equals BIC for the same degrees-of-freedom definition.
+#' @param cache Live C++ constructors only. If `TRUE` (the default), reuse
+#'   a matching criterion object from the package cache in order not to compile again.
+#'   If `FALSE`, create a fresh criterion object.
 #'
 #' @return An external pointer to an `IEgmifsCriterion` child.
 #'
@@ -590,6 +604,11 @@ criterion <- function(
 #'   SABIC.hedf = criterion("SABIC", type = "hedf"),
 #'   EBIC.nnz = criterion("EBIC", type = "nnz", gamma = 0.5)
 #' )
+#'
+#' # Construct the same full-parameter EBIC through either interface.
+#' ebic1 <- criterion("EBIC", type = "full", implementation = "live",
+#'                    gamma = 0.25, cache = TRUE)
+#' ebic2 <- plugin.criterion.EBIC.live(gamma = 0.25, cache = TRUE)
 #'
 #' live.aic <- criterion(
 #'   "AIC",

@@ -119,8 +119,8 @@ example.r.nb2.family.closure(
 
 \item{cache}{Reuse the live-compiled object in the current R session.}
 
-\item{poisson.fallback.eps}{Non-negative fixed NB2 threshold below which the
-Poisson limit is used.}
+\item{poisson.fallback.eps}{Non-negative dispersion threshold at or below
+which NB2 uses the Poisson limit.}
 
 \item{dispersion.initial}{Initial optimized NB2 dispersion.}
 
@@ -141,33 +141,60 @@ fitting, followed by \code{negloglik(y, mu, family.parameters, environment)} and
 \code{d_negloglik_d_family_parameters}, a vector with one element per optimized
 family parameter.
 }
-\section{Current examples}{
+\section{Available response families}{
 
-Poisson has no optimized family parameters. Its positive \code{mu.min.cap} and
-\code{mu.max.cap} are fixed auxiliary configuration. NB2 uses dispersion \code{a} in
-\code{Var(Y) = mu * (1 + a * mu)} as one optimized family parameter. Its initial
-value and lower/upper bounds are constructor arguments. \code{mu.min.cap},
-\code{mu.max.cap}, and \code{poisson.fallback.eps} are fixed configuration and are not
-optimized. The NB2 examples use \code{prepare()} to cache \code{lgamma(y + 1)} once
-per fit and reuse it in both the NB2 and Poisson-limit likelihoods.
+\itemize{
+\item \strong{Poisson.} The conditional variance equals the mean,
+\eqn{\mathrm{Var}(Y) = \mu}{Var(Y) = mu}. This family has no fitted
+dispersion parameter.
+\item \strong{Negative binomial (NB2).} The conditional variance is
+\eqn{\mathrm{Var}(Y) = \mu + a\mu^2}{Var(Y) = mu + a * mu^2},
+where \eqn{a} is the fitted dispersion. Use \code{dispersion.initial} to
+set its starting value and \code{dispersion.lower.bound} and
+\code{dispersion.upper.bound} to set its bounds. To extract the estimate
+at the end of the path, use \code{fparams(fit, state = "terminal")}.
+\item \strong{Numerical settings.} Both families use \code{mu.min.cap} and \code{mu.max.cap}
+to bound the mean when evaluating the negative log-likelihood. NB2
+uses the Poisson likelihood when dispersion is at or below
+\code{poisson.fallback.eps} (default \code{1e-8}). These settings are fixed
+when the plugin is constructed.
+}
 }
 
-\section{Four variants}{
+\section{Implementation variants}{
 
-\code{.builtin()} uses classes from \code{src/example.h}; \code{.live()} compiles complete
-C++ children of \code{IEgmifsFamily}; \code{.r.environment()} stores fixed data in
-one explicit environment; \code{.r.closure()} captures fixed data in the outer R
-factory. All return ordinary owning external pointers.
+Poisson and NB2 families are available in all four variants.
+\itemize{
+\item \strong{Built-in C++ (\code{.builtin}).} Uses the family implementation compiled
+with the package. For example, \code{plugin.family.nb2.builtin()} constructs
+the built-in NB2 family.
+\item \strong{Live C++ (\code{.live}).} Uses \code{\link[=compile.family]{compile.family()}} to build a C++
+implementation of \code{IEgmifsFamily} in the current R session.
+\item \strong{R environment (\code{.r.environment}).} The likelihood and gradient
+callbacks receive an explicit environment containing the family settings.
+Use \code{\link[=r.plugin.environment]{r.plugin.environment()}} to inspect that environment.
+\item \strong{R closure (\code{.r.closure}).} The likelihood and gradient callbacks
+capture the settings supplied to the constructor.
+}
+
+All four constructors return a family plugin that can be passed as
+the \code{family} argument to \code{\link[=egmifs]{egmifs()}}.
 }
 
 \section{Performance and thread safety}{
 
-Native and live C++ are suitable for repeated likelihood and gradient calls.
-Their prepared NB2 cache is mutable and fit-specific, so the same plugin
-pointer must not be evaluated concurrently by multiple fits.
-R callbacks are vectorized but pay one R boundary crossing per evaluation.
-R callbacks must execute on the R main thread. Mutable retained state is not
-thread-safe and should normally be reserved for diagnostics.
+\itemize{
+\item \strong{Likelihood and gradient evaluations.} Built-in and live C++
+families evaluate \code{negloglik()} and \code{grad()} directly in C++.
+For an R-backed family, each evaluation invokes one R callback
+for the full response vector.
+\item \strong{NB2 preparation.} Before fitting, \code{prepare()} computes
+\code{lgamma(y + 1)} once for the current response. NB2 reuses these
+values for both the negative binomial and Poisson-limit likelihoods.
+\item \strong{Concurrent fits.} Give each concurrent fit its own NB2 plugin
+object because the prepared values depend on that fit's response.
+R callbacks must run on the main R thread of their R process.
+}
 }
 
 \examples{

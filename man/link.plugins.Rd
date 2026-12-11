@@ -62,8 +62,9 @@ example.r.capped.log.link.closure(mu.min.cap = 1e-12, mu.max.cap = 1e+12)
 An external pointer to an \code{IEgmifsLinkFunc} child.
 }
 \description{
-A link plugin represents the inverse link \code{mu = g^{-1}(eta)} and its
-derivatives. \code{\link[=r.link]{r.link()}} optionally invokes
+A link plugin represents the inverse link
+\eqn{\mu = g^{-1}(\eta)}{mu = inverse_link(eta)} and its derivatives.
+\code{\link[=r.link]{r.link()}} optionally invokes
 \code{prepare(input, control, environment)} once before fitting. Its evaluation
 callbacks have signatures
 \code{inverse(eta, link.parameters, environment)} and
@@ -75,32 +76,57 @@ a list with \code{d_mu_d_eta}, a vector of that length, and
 column per optimized link parameter. For zero link parameters, return an
 \verb{n x 0} matrix.
 }
-\section{Current examples}{
+\section{Available inverse links}{
 
-The log link has no optimized parameters and computes \code{mu = exp(eta)}. The
-softplus link computes \code{log(1 + exp(a * eta)) / a}; \code{a} is an optimized link
-parameter with initial value \code{1}, lower bound \code{1e-8}, and upper bound \code{Inf}.
-The capped-log R examples have no optimized parameters: \code{mu.min.cap} and
-\code{mu.max.cap} are fixed auxiliary configuration retained in an environment or
-closure.
+\itemize{
+\item \strong{Log.} Maps the linear predictor to the mean as
+\eqn{\mu = \exp(\eta)}{mu = exp(eta)}. The slope with respect to the
+linear predictor equals the mean. This link has no fitted parameters.
+\item \strong{Softplus.} Uses
+\eqn{\mu = \log(1 + \exp(a\eta))/a}{mu = log(1 + exp(a * eta)) / a}.
+The fit estimates one parameter, \eqn{a}, which controls how sharply the
+curve bends near zero. Its starting value is \code{1}, its lower bound is
+\code{1e-8}, and its upper bound is \code{Inf}. Use \code{lparams(fit, state = "terminal")}
+to extract its value at the end of a fitted path.
+\item \strong{Capped log.} Bounds the predicted mean between \code{mu.min.cap} and
+\code{mu.max.cap} (defaults \code{1e-12} and \code{1e12}). The implementation clamps
+the linear predictor before exponentiation. The gradient callback returns
+a slope of zero at and beyond either boundary. Both caps are fixed
+constructor arguments.
+}
 }
 
-\section{Four variants}{
+\section{Implementation variants}{
 
-\code{plugin.link.log.builtin()} and \code{plugin.link.softplus.builtin()} use native classes from
-\code{src/example.h}. \code{.live()} constructors compile complete C++ children of
-\code{IEgmifsLinkFunc}. \code{.r.environment()} constructors retain explicit
-inspectable data. \code{.r.closure()} constructors retain fixed values lexically.
+Log and softplus provide all four variants. Capped log provides the two
+R callback variants.
+\itemize{
+\item \strong{Built-in C++ (\code{.builtin}).} For example, \code{plugin.link.log.builtin()}
+uses the C++ implementation compiled when the package was installed.
+\item \strong{Live C++ (\code{.live}).} For example, \code{plugin.link.softplus.live()}
+uses \code{\link[=compile.link]{compile.link()}} to build an implementation of \code{IEgmifsLinkFunc}
+in the current R session. With \code{cache = TRUE}, repeated calls can reuse
+the same plugin object.
+\item \strong{R environment (\code{.r.environment}).} The callbacks receive an explicit
+environment. For \code{p <- plugin.link.capped.log.r.environment()},
+\code{r.plugin.environment(p)$mu.max.cap} gives the upper cap used by the link.
+\item \strong{R closure (\code{.r.closure}).} The callback functions capture settings
+from the constructor. For example, \code{plugin.link.capped.log.r.closure()}
+captures both caps for use in the inverse link and its gradient.
+}
 }
 
 \section{Performance and thread safety}{
 
-Built-in and live C++ execute without entering R and are the fast variants.
-R-backed callbacks cross the R/C++ boundary once per vectorized evaluation,
-never once per observation. They must run on the R main thread and are not
-suitable for parallel calls into R. Explicit mutable environments and
-closure mutation are not thread-safe; immutable closure or environment data
-is preferable during fitting.
+\itemize{
+\item \strong{Cost during fitting.} Built-in and live C++ evaluate the inverse link
+and its gradient directly in C++. For the R variants, each call to
+\code{inverse()} or \code{grad()} invokes one R callback for the entire predictor
+vector. Live compilation has a separate setup cost.
+\item \strong{R callbacks.} Run callbacks on the main R thread. Keep settings such
+as the caps fixed throughout a fit so that the inverse link and gradient
+use the same values at every evaluation.
+}
 }
 
 \examples{
